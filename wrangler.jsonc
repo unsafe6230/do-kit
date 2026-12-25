@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "do-kit",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "GENERIC", "class_name": "GenericDO" },
+      { "name": "SQL", "class_name": "SqlDO" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GenericDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["SqlDO"] }
+  ]
+}

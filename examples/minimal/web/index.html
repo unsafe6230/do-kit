@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>do-kit minimal</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <h1>do-kit minimal</h1>
+      <span id="status" class="pill">connecting…</span>
+    </header>
+    <p class="hint">Open this page in two tabs. Messages and presence sync through one durable object.</p>
+
+    <div class="row">
+      <label>Name <input id="name" size="14" autocomplete="off" /></label>
+      <div id="peers" class="peers"></div>
+    </div>
+
+    <section id="messages" aria-live="polite">
+      <p class="empty">No messages yet. Say hello.</p>
+    </section>
+
+    <form id="form">
+      <input id="text" placeholder="Write a message…" autocomplete="off" maxlength="1000" required />
+      <button id="send" type="submit">Send</button>
+    </form>
+
+    <footer>Gateway <code>http://127.0.0.1:8787</code> · key <code>minimal:demo</code></footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
