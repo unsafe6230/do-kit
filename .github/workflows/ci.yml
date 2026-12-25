@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          (cd examples/collaborative/web && bun install --frozen-lockfile)
+
+      - name: Configure gateway env
+        run: |
+          RO_TOKEN=ci-readonly-token
+          RO_HASH=$(printf '%s' "$RO_TOKEN" | sha256sum | cut -d' ' -f1)
+          cat > .dev.vars <<EOF
+          API_TOKEN=ci-token
+          API_TOKENS=[{"tokenSha256":"$RO_HASH","scopes":["read"],"keys":["ro:*"]}]
+          RO_TOKEN=$RO_TOKEN
+          WS_TICKET_SECRET=ci-ws-secret
+          ALARM_WEBHOOK=http://127.0.0.1:8799/internal/alarm
+          ALARM_TOKEN=ci-alarm-token
+          ALLOW_DDL=1
+          RATE_LIMIT_PER_MIN=600
+          ALLOWED_ORIGINS=http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:3001,http://localhost:3001,http://127.0.0.1:3010,http://localhost:3010,http://127.0.0.1:5173,http://localhost:5173
+          EOF
+          chmod 600 .dev.vars
+
+      - name: Start gateway
+        run: |
+          bunx wrangler dev --port 8787 --ip 127.0.0.1 >/tmp/gateway.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/health >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/gateway.log
+          exit 1
+
+      - name: Lint and typecheck
+        run: bun run check
+
+      - name: Go tests
+        run: |
+          (cd examples/minimal && go test ./...)
+          (cd examples/collaborative && go test ./...)
+
+      - name: Web tests and build
+        run: |
+          cd examples/collaborative/web
+          bun test
+          bun run build
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Containerfile
+          push: false
+          tags: do-kit:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

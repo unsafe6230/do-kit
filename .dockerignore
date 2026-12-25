@@ -1,0 +1,15 @@
+.git
+.github
+**/node_modules
+dist
+.wrangler
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+examples
+skills
+artifact
+SECURITY_REPORT.md
+deploy/compose.yaml
+*.png
