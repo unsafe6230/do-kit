@@ -1,0 +1,494 @@
+openapi: 3.1.0
+info:
+  title: do-kit
+  version: 0.0.1
+  description: |
+    Generic Durable Objects gateway. One DO per key.
+    SQL/KV/alarms + WS channels, opaque append-log streams, per-connection state.
+    App logic (Yjs, chat, undo, forms) lives in apps, not here.
+
+    HTTP auth: `Authorization: Bearer <token>` — scopes `read`, `write`, `alarm`, optionally key-pattern restricted.
+    WS auth: app-signed ticket (`k`, `e`, `n`, `r?`), single-use nonce, role `editor`/`viewer`.
+    Envelope errors: `{ error: { code, message, retryable } }`; `code` is always a string from the documented set and `internal` never exposes SQL/schema details.
+
+    Origin policy: if an `Origin` header is present it must match `ALLOWED_ORIGINS` (or `*`, or any value when `ALLOWED_ORIGINS` is unset/empty) on every route including `/health` and `/version`. Requests without `Origin` (non-browser clients) are allowed. No CORS response headers or `OPTIONS` preflight are emitted; cross-origin browser clients must use a same-origin proxy.
+servers:
+  - url: http://127.0.0.1:8787
+    description: Local dev (wrangler dev)
+tags:
+  - name: gateway
+  - name: websocket
+  - name: health
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: Health check (no auth; GET/HEAD only)
+      description: Only GET and HEAD are allowed. Origin policy applies when Origin is present.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                required: [ok]
+        "403":
+          $ref: "#/components/responses/Error"
+        "405":
+          $ref: "#/components/responses/Error"
+    head:
+      tags: [health]
+      summary: Health check headers (no auth; GET/HEAD only)
+      responses:
+        "200":
+          description: OK
+        "403":
+          $ref: "#/components/responses/Error"
+        "405":
+          $ref: "#/components/responses/Error"
+  /version:
+    get:
+      tags: [health]
+      summary: Gateway version (no auth; GET/HEAD only)
+      description: Only GET and HEAD are allowed. Origin policy applies when Origin is present.
+      responses:
+        "200":
+          description: Version
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  version: { type: string }
+                required: [name, version]
+        "403":
+          $ref: "#/components/responses/Error"
+        "405":
+          $ref: "#/components/responses/Error"
+    head:
+      tags: [health]
+      summary: Gateway version headers (no auth; GET/HEAD only)
+      responses:
+        "200":
+          description: OK
+        "403":
+          $ref: "#/components/responses/Error"
+        "405":
+          $ref: "#/components/responses/Error"
+  /o/{key}:
+    post:
+      tags: [gateway]
+      summary: Generic HTTP operation for one key (DO)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpRequest"
+            examples:
+              query:
+                value: { op: query, sql: "SELECT * FROM t WHERE id = ?", bind: [1] }
+              exec:
+                value: { op: exec, opId: "op-123", sql: "INSERT INTO t (v) VALUES (?)", bind: ["x"] }
+              tx:
+                value:
+                  op: tx
+                  opId: "op-124"
+                  stmts:
+                    - { sql: "UPDATE a SET n = n + 1 WHERE id = ?", bind: [1] }
+                    - { sql: "INSERT INTO log (msg) VALUES (?)", bind: ["ok"] }
+              kvPut:
+                value: { op: kv.put, key: "f:name", value: { value: "Alice", by: "u1" } }
+              alarmSet:
+                value: { op: alarm.set, at: 1790000000000 }
+      responses:
+        "200":
+          description: Success (`data` shape varies per op)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /ws/{key}:
+    get:
+      tags: [websocket]
+      summary: Generic WebSocket upgrade
+      description: |
+        WebSocket upgrade. App mints ticket:
+        `base64url(JSON({k,e,n,r?})) + "." + base64url(HMACSHA256(WS_TICKET_SECRET, payload))`.
+        Server sends `hello`, `peers`, then client ops `{ op, reqId?, ... }`; server replies `res`.
+        Full message set: see `x-websocket`.
+      parameters:
+        - $ref: "#/components/parameters/Key"
+        - name: ticket
+          in: query
+          required: true
+          schema: { type: string }
+          description: Signed HMAC ticket (see description).
+      responses:
+        "101":
+          description: Switching Protocols (WebSocket)
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "426":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    Key:
+      name: key
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_.:/-]{1,200}$"
+      description: Topic/room name (one DO per key).
+  responses:
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    Error:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code:
+          type: string
+          description: |
+            Error code (always a string): invalid, unauthorized, forbidden, invalid_key,
+            invalid_ticket, not_found, method_not_allowed, upgrade_required,
+            ws_disabled, conflict, payload_too_large, rate_limited, retryable, internal.
+            `internal` uses a generic message without SQL/schema/platform details.
+        message: { type: string }
+        retryable:
+          type: boolean
+          description: True when the client may retry (backoff) the same operation.
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/Error"
+    Stmt:
+      type: object
+      required: [sql]
+      properties:
+        sql:
+          type: string
+          description: A single SQL statement only (multi-statement rejected).
+        bind:
+          type: array
+          maxItems: 100
+          items: {}
+          description: 'Positional parameters; bytes use {"$b64": "..."}.'
+    OpRequest:
+      type: object
+      required: [op]
+      properties:
+        op:
+          type: string
+          enum:
+            - query
+            - exec
+            - tx
+            - kv.get
+            - kv.put
+            - kv.delete
+            - kv.list
+            - alarm.set
+            - alarm.delete
+            - alarm.get
+        opId:
+          type: string
+          description: |
+            Required for exec & tx. Idempotent for 24 hours and bound to the canonical hash of
+            `{op, sql, bind, stmts}`. Replaying an identical request returns the cached response
+            without a duplicate `change` broadcast; same `opId` with a different request -> 409 conflict.
+            The idempotency cache is capacity-bounded; oldest entries may be evicted.
+        reqId:
+          description: WS only; echoed back in `res`.
+        sql:
+          type: string
+          description: |
+            A single SQL statement. For `query`, only read-only statements
+            (`SELECT`, `WITH ... SELECT`, or `VALUES`) are allowed; DML/DDL/ATTACH
+            and access to internal tables are rejected with 403. `exec`/`tx` allow DML;
+            DDL only when `ALLOW_DDL=1`. Internal gateway tables are unreachable.
+        bind:
+          type: array
+          maxItems: 100
+          items: {}
+        stmts:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Stmt"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: Query result row cap (default & max 1000).
+        key:
+          type: string
+          pattern: "^[A-Za-z0-9_.:/@-]{1,512}$"
+          description: Key for kv.*.
+        value:
+          description: JSON value for kv.put (max 128 KB).
+        prefix: { type: string, description: "Key filter (max 512 UTF-8 bytes)." }
+        start: { type: string, description: "Key filter (max 512 UTF-8 bytes)." }
+        end: { type: string, description: "Key filter (max 512 UTF-8 bytes)." }
+        reverse: { type: boolean }
+        at:
+          type: number
+          description: Epoch ms for alarm.set.
+    OpResponse:
+      type: object
+      description: |
+        `data` shape per op:
+        - query: { rows, truncated } (read-only; aggregate response bytes capped)
+        - exec: { rows, rowsWritten, truncated, rev }
+        - tx: { results: [{ rows, rowsWritten, truncated }], rev } (aggregate response bytes capped)
+        - kv.get: { found, value }
+        - kv.put / kv.delete: { ok, rev }
+        - kv.list: { entries: [{ key, value }] } (response bytes capped)
+        - alarm.set / alarm.delete: { ok, rev } (rev always increases)
+        - alarm.get: { at, rev }
+      additionalProperties: true
+    Peer:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        state:
+          description: Connection ephemeral state (from `state.set`), or null.
+    LogEntry:
+      type: object
+      required: [seq, data]
+      properties:
+        seq: { type: integer }
+        data: {}
+    WsClientOp:
+      description: Client -> server message (native WS or HTTP-style op).
+      oneOf:
+        - $ref: "#/components/schemas/OpRequest"
+        - type: object
+          required: [op, channel]
+          properties:
+            op: { const: sub }
+            channel: { type: string, pattern: "^[A-Za-z0-9_.:/-]{1,200}$" }
+            reqId: {}
+        - type: object
+          required: [op, channel]
+          properties:
+            op: { const: unsub }
+            channel: { type: string }
+            reqId: {}
+        - type: object
+          required: [op, channel, data]
+          properties:
+            op: { const: pub }
+            channel: { type: string }
+            data:
+              description: Opaque JSON value (max 128 KB).
+            persist:
+              type: boolean
+              description: True = append to the channel stream with increasing seq.
+            reqId: {}
+        - type: object
+          required: [op, channel]
+          properties:
+            op: { const: stream.read }
+            channel: { type: string }
+            since:
+              type: integer
+              minimum: 0
+              description: Omit to get snapshot + entries after snapshot.
+            limit: { type: integer, minimum: 1, maximum: 1000 }
+            reqId: {}
+        - type: object
+          required: [op, channel, data, upTo]
+          properties:
+            op: { const: stream.snapshot }
+            channel: { type: string }
+            data:
+              description: Opaque snapshot (max 4 MB); replaces state <= upTo.
+            upTo: { type: integer, minimum: 0 }
+            reqId: {}
+        - type: object
+          required: [op, channel, maxRows]
+          properties:
+            op: { const: stream.config }
+            channel: { type: string }
+            maxRows: { type: integer, minimum: 1, maximum: 10000 }
+            reqId: {}
+        - type: object
+          required: [op, data]
+          properties:
+            op: { const: state.set }
+            data:
+              description: Connection ephemeral state (max 16 KB), stored in the attachment.
+            reqId: {}
+    WsServerMessage:
+      description: Server -> client message.
+      oneOf:
+        - type: object
+          required: [type, key, rev]
+          properties:
+            type: { const: hello }
+            key: { type: string, nullable: true }
+            rev: { type: integer }
+        - type: object
+          required: [type, peers]
+          properties:
+            type: { const: peers }
+            peers:
+              type: array
+              items: { $ref: "#/components/schemas/Peer" }
+        - type: object
+          required: [type, reqId, ok]
+          properties:
+            type: { const: res }
+            reqId: {}
+            ok: { type: boolean }
+            data: {}
+            error: { $ref: "#/components/schemas/Error" }
+        - type: object
+          required: [type, channel, data]
+          properties:
+            type: { const: event }
+            channel: { type: string }
+            seq:
+              type: integer
+              nullable: true
+              description: Present if pub used persist=true.
+            data: {}
+        - type: object
+          required: [type, channel, snapshot, entries, lastSeq]
+          properties:
+            type: { const: log }
+            channel: { type: string }
+            snapshot:
+              description: Latest opaque snapshot, or null.
+            entries:
+              type: array
+              items: { $ref: "#/components/schemas/LogEntry" }
+            lastSeq: { type: integer }
+        - type: object
+          required: [type, id, data]
+          properties:
+            type: { const: state }
+            id: { type: string }
+            data: {}
+        - type: object
+          required: [type, id]
+          properties:
+            type: { const: state-leave }
+            id: { type: string }
+        - type: object
+          required: [type, key, rev, op]
+          properties:
+            type: { const: change }
+            key: { type: string, nullable: true }
+            rev: { type: integer }
+            op: { type: string }
+            body:
+              type: object
+              description: Full request body (minus reqId) sent only to editor clients; omitted for viewers. Viewers receive metadata only (type, key, rev, op).
+        - type: object
+          required: [type, channel]
+          properties:
+            type: { const: stream.compact-request }
+            channel: { type: string }
+            description: Sent to the publisher when the stream row count >= maxRows.
+        - type: object
+          required: [type, channel, upTo]
+          properties:
+            type: { const: stream.compacted }
+            channel: { type: string }
+            upTo: { type: integer }
+x-websocket:
+  endpoint: "GET /ws/{key}?ticket={ticket}"
+  ticket:
+    payload:
+      type: object
+      required: [k, e, n]
+      properties:
+        k: { type: string }
+        e: { type: integer, description: "epoch ms; max 15 minutes from now" }
+        n: { type: string, description: "unique single-use nonce" }
+        r: { type: string, enum: [editor, viewer], default: editor }
+    signing: "base64url(JSON(payload)) + '.' + base64url(HMACSHA256(WS_TICKET_SECRET, payloadB64)); exactly two non-empty dot-separated segments (extra/leading/trailing dots rejected)"
+  connectSequence: [hello, peers]
+  presence:
+    set: state.set
+    broadcast: state
+    leave: state-leave
+    peersIncludeState: true
+  streams:
+    description: |
+      `pub` + `persist:true` appends `{seq, data}`. At >= `maxRows` (default 50 or `stream.config`)
+      publisher gets `stream.compact-request`; reply `stream.snapshot {channel, data, upTo}`.
+      Snapshot stored and rows `seq <= upTo` deleted atomically; `upTo` cannot go backwards (409).
+      Mutating ops (`pub` persist, `stream.snapshot`, `stream.config`) bump `rev` atomically;
+      `stream.config` returns `{channel, maxRows, rev}` with the new rev.
+  subscriptions:
+    description: |
+      `sub` replies `res` then sends `log` (snapshot + entries after snapshot).
+      `event` goes to all channel subscribers, including the publisher.
+  roles:
+    viewer: "sub, unsub, stream.read, state.set, read ops (read-only query, kv.get, kv.list, alarm.get); change events are metadata-only without body."
+    editor: "all ops; change events include full body."
+  messages:
+    client: "#/components/schemas/WsClientOp"
+    server: "#/components/schemas/WsServerMessage"
+  hardLimits:
+    messageBytes: 262144
+    snapshotBytes: 4194304
+    snapshotFrameHardBytes: 4210688
+    streamDataBytes: 131072
+    stateBytes: 16384
+    queryResponseBytes: 1048576
+    mutationResponseBytes: 524288
+    kvListResponseBytes: 1048576
+    subscriptionsPerConnection: 50
+    connectionsPerKey: 200
+    notes: |
+      All byte limits are UTF-8 bytes. Non-snapshot WS frames are capped at messageBytes;
+      stream.snapshot frames may be up to snapshotBytes plus bounded framing overhead
+      (snapshotFrameHardBytes). State over stateBytes or exceeding the platform attachment
+      limit returns payload_too_large. Query/exec/tx result materialization is bounded
+      (cursor stops at limit+1 rows and aggregate response bytes are capped with payload_too_large).

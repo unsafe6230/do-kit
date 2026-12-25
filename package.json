@@ -1,0 +1,27 @@
+{
+  "name": "do-kit",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit && bun run typecheck:web",
+    "typecheck:web": "cd examples/collaborative/web && bun run typecheck",
+    "test": "bun test/e2e.mjs",
+    "lint": "oxlint src test examples/collaborative/web/src examples/collaborative/web/test examples/minimal/web/app.js && bun run lint:go",
+    "lint:go": "(cd examples/minimal && go vet ./...) && (cd examples/collaborative && go vet ./...)",
+    "check": "bun run lint && bun run typecheck && bun test/e2e.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
+    "oxlint": "1.99.0",
+    "typescript": "7.1.2",
+    "workerd": "1.20261223.1",
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "workerd": "1.20261223.1"
+  }
+}
