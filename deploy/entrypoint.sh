@@ -97,11 +97,20 @@ render_outbound_list() {
     '' | ,* | *, | *,,*) die "OUTBOUND_ALLOW contains an empty entry" ;;
   esac
   OUTBOUND_ALLOW_LIST=""
-  old_ifs=$IFS
   set -f
-  IFS=','
-  for tok in $raw; do
-    IFS=$old_ifs
+  rest=$raw
+  while :; do
+    case "$rest" in
+      *,*)
+        tok=${rest%%,*}
+        rest=${rest#*,}
+        final=0
+        ;;
+      *)
+        tok=$rest
+        final=1
+        ;;
+    esac
     tok=$(printf '%s' "$tok" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
     validate_outbound_token "$tok"
     esc="\"$(capnp_value "$tok")\""
@@ -110,9 +119,8 @@ render_outbound_list() {
     else
       OUTBOUND_ALLOW_LIST=$esc
     fi
-    IFS=','
+    [ "$final" -eq 1 ] && break
   done
-  IFS=$old_ifs
   set +f
   [ -n "$OUTBOUND_ALLOW_LIST" ] || die "OUTBOUND_ALLOW must not be empty"
 }
@@ -140,36 +148,45 @@ if [ -n "$CLUSTER_BUCKET" ]; then
   esac
   opts_list=""
   if [ -n "$CLUSTER_BUCKET_OPTIONS" ]; then
-    old_ifs=$IFS
     set -f
-    IFS=','
-    for opt in $CLUSTER_BUCKET_OPTIONS; do
-      IFS=$old_ifs
-      opt=$(printf '%s' "$opt" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-      [ -z "$opt" ] && { IFS=','; continue; }
-      case "$opt" in
-        *=*) ;;
-        *) die "invalid CLUSTER_BUCKET_OPTIONS entry (expected key=value)" ;;
-      esac
-      key=${opt%%=*}
-      val=${opt#*=}
-      case "$key" in
-        aws_access_key_id) export AWS_ACCESS_KEY_ID="$val" ;;
-        aws_secret_access_key) export AWS_SECRET_ACCESS_KEY="$val" ;;
-        aws_token) export AWS_SESSION_TOKEN="$val" ;;
-        aws_credentials_file) export AWS_CREDENTIALS_FILE="$val" ;;
-        azure_storage_key) export AZURE_STORAGE_KEY="$val" ;;
-        azure_storage_account) export AZURE_STORAGE_ACCOUNT="$val" ;;
-        azure_endpoint) export AZURE_STORAGE_SERVICE_ENDPOINT="$val" ;;
-        aws_endpoint | aws_region | aws_virtual_hosted_style_request)
-          esc="\"$(capnp_value "$opt")\""
-          if [ -n "$opts_list" ]; then opts_list="$opts_list, $esc"; else opts_list=$esc; fi
+    rest=$CLUSTER_BUCKET_OPTIONS
+    while :; do
+      case "$rest" in
+        *,*)
+          opt=${rest%%,*}
+          rest=${rest#*,}
+          final=0
           ;;
-        *) die "unsupported CLUSTER_BUCKET_OPTIONS key: $key" ;;
+        *)
+          opt=$rest
+          final=1
+          ;;
       esac
-      IFS=','
+      opt=$(printf '%s' "$opt" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+      if [ -n "$opt" ]; then
+        case "$opt" in
+          *=*) ;;
+          *) die "invalid CLUSTER_BUCKET_OPTIONS entry (expected key=value)" ;;
+        esac
+        key=${opt%%=*}
+        val=${opt#*=}
+        case "$key" in
+          aws_access_key_id) export AWS_ACCESS_KEY_ID="$val" ;;
+          aws_secret_access_key) export AWS_SECRET_ACCESS_KEY="$val" ;;
+          aws_token) export AWS_SESSION_TOKEN="$val" ;;
+          aws_credentials_file) export AWS_CREDENTIALS_FILE="$val" ;;
+          azure_storage_key) export AZURE_STORAGE_KEY="$val" ;;
+          azure_storage_account) export AZURE_STORAGE_ACCOUNT="$val" ;;
+          azure_endpoint) export AZURE_STORAGE_SERVICE_ENDPOINT="$val" ;;
+          aws_endpoint | aws_region | aws_virtual_hosted_style_request)
+            esc="\"$(capnp_value "$opt")\""
+            if [ -n "$opts_list" ]; then opts_list="$opts_list, $esc"; else opts_list=$esc; fi
+            ;;
+          *) die "unsupported CLUSTER_BUCKET_OPTIONS key: $key" ;;
+        esac
+      fi
+      [ "$final" -eq 1 ] && break
     done
-    IFS=$old_ifs
     set +f
   fi
   advertise=""
