@@ -55,10 +55,28 @@ function jsonError(
   return Response.json({ error: { code, message, retryable } }, { status });
 }
 
-function matchKeyPattern(pattern: string, key: string): boolean {
+export function matchKeyPattern(pattern: string, key: string): boolean {
   if (pattern === "*") return true;
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-  return new RegExp(`^${escaped}$`).test(key);
+  let p = 0;
+  let k = 0;
+  let star = -1;
+  let starKey = 0;
+  while (k < key.length) {
+    if (p < pattern.length && pattern[p] === "*") {
+      star = p++;
+      starKey = k;
+    } else if (p < pattern.length && pattern[p] === key[k]) {
+      p++;
+      k++;
+    } else if (star !== -1) {
+      p = star + 1;
+      k = ++starKey;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === "*") p++;
+  return p === pattern.length;
 }
 
 async function resolveToken(token: string, env: Env): Promise<TokenInfo | null> {
