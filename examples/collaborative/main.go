@@ -38,7 +38,7 @@ func newRouter(s *server) http.Handler {
 func main() {
 	baseURL := env("DO_KIT_URL", "http://127.0.0.1:8787")
 	wsSecret := env("DO_WS_SECRET", "dev-ws-ticket-secret")
-	addr := env("ADDR", ":3000")
+	addr := env("ADDR", "127.0.0.1:3000")
 	webDir := env("WEB_DIR", "web/dist")
 	dbPath := env("MAIN_DB", "/tmp/collab-demo.db")
 
@@ -54,5 +54,7 @@ func main() {
 	}
 
 	log.Printf("collaborative example listening on %s", addr)
+	// Local development example serves plain HTTP on loopback only.
+	// nosemgrep: go.lang.security.audit.net.use-tls.use-tls
 	log.Fatal(http.ListenAndServe(addr, newRouter(s)))
 }

@@ -132,7 +132,7 @@ The smoke test self-manages the Go app server (temporary SQLite DB, cleaned up o
 | --- | --- | --- |
 | `DO_KIT_URL` | `http://127.0.0.1:8787` | Gateway base URL |
 | `DO_WS_SECRET` | `dev-ws-ticket-secret` | HMAC secret shared with gateway `WS_TICKET_SECRET` |
-| `ADDR` | `:3000` | Go app listen address |
+| `ADDR` | `127.0.0.1:3000` | Go app listen address |
 | `WEB_DIR` | `web/dist` | Built SPA directory |
 | `MAIN_DB` | `/tmp/collab-demo.db` | SQLite database path |
 | `UPLOAD_DIR` | `/tmp/collab-uploads` | Directory for uploaded file bytes (created at startup) |

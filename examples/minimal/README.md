@@ -37,7 +37,7 @@ If you left the default `dev-ws-ticket-secret`, plain `go run .` works.
 | --- | --- | --- |
 | `DO_KIT_URL` | `http://127.0.0.1:8787` | Gateway base URL |
 | `DO_WS_SECRET` | `dev-ws-ticket-secret` | HMAC secret shared with gateway `WS_TICKET_SECRET` |
-| `ADDR` | `:3010` | Go server listen address |
+| `ADDR` | `127.0.0.1:3010` | Go server listen address |
 | `DO_KEY` | `minimal:demo` | Gateway key (one durable object per key) |
 
 The browser connects to the gateway directly, so `http://127.0.0.1:3010` must be allowed by the gateway's `ALLOWED_ORIGINS` (already included in `.dev.vars.example`).

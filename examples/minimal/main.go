@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -29,9 +30,11 @@ func main() {
 	baseURL := env("DO_KIT_URL", "http://127.0.0.1:8787")
 	wsSecret := env("DO_WS_SECRET", "dev-ws-ticket-secret")
 	key := env("DO_KEY", "minimal:demo")
-	addr := env("ADDR", ":3010")
+	addr := env("ADDR", "127.0.0.1:3010")
 
 	log.Printf("minimal example listening on %s (key %s)", addr, key)
+	// Local development example serves plain HTTP on loopback only.
+	// nosemgrep: go.lang.security.audit.net.use-tls.use-tls
 	log.Fatal(http.ListenAndServe(addr, newHandler(baseURL, wsSecret, key)))
 }
 
@@ -65,7 +68,7 @@ func serveAsset(name, contentType string) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("content-type", contentType)
-		_, _ = w.Write(data)
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 	}
 }
 
